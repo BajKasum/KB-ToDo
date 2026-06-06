@@ -25,22 +25,6 @@ Eine minimalistische Single Page Application zur Verwaltung von Aufgaben und Eve
 
 Doppelklick auf `index.html` — fertig. CSS und JavaScript sind direkt in die HTML eingebettet, es wird kein Webserver benötigt.
 
-## Ordnerstruktur
-
-```
-KB ToDo/
-├── index.html             # Single Page (HTML + CSS + JS inline)
-├── README.md
-└── journal/               # Projekt-Dokumentation
-    ├── 01_analyse.md
-    ├── 02_planung.md
-    ├── 03_konzept.md
-    ├── 04_masken.md
-    ├── 05_arbeitsphasen.md
-    ├── 06_probleme.md
-    └── 07_zusammenfassung.md
-```
-
 ## Prioritäts-Matrix
 
 | Wichtig | Dringend | Priorität |
