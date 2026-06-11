@@ -32,7 +32,1054 @@
     ============================================================================
   -->
   <style>
-    /* CSS folgt in naechster Phase */
+    /* ==========================================================================
+       RESET & BASIS
+       --------------------------------------------------------------------------
+       *, *::before, *::after = trifft ALLE Elemente.
+       box-sizing: border-box = Padding und Border werden zur Breite DAZU-
+                                gerechnet, nicht ON-TOP. Macht Layouts viel
+                                vorhersehbarer.
+       margin/padding: 0      = Browser-Standardabstände entfernen, damit wir
+                                bei Null anfangen und selbst kontrollieren.
+       ========================================================================== */
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* --------------------------------------------------------------------------
+       DESIGN-TOKENS (CSS Custom Properties / "Variablen")
+       --------------------------------------------------------------------------
+       :root entspricht dem <html>-Element. Hier definieren wir Farben + Größen
+       als Variablen (--name). Vorteil: Wenn wir die Variable an EINER Stelle
+       ändern (z.B. im Dark-Mode), aktualisiert sich die GESAMTE App.
+       Verwendung später: color: var(--text);
+       -------------------------------------------------------------------------- */
+    /* Light Mode (Standard) */
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --surface-alt: #f4f4f5;
+      --text: #18181b;
+      --text-muted: #52525b;
+      --text-subtle: #71717a;
+      --border: #e4e4e7;
+      --border-strong: #d4d4d8;
+      --danger: #b91c1c;
+      --success: #15803d;
+      --priority-1: #b91c1c;
+      --priority-2: #b45309;
+      --priority-3: #a16207;
+      --priority-4: #71717a;
+      --shadow: 0 8px 24px rgba(24, 24, 27, 0.06);
+      --shadow-strong: 0 20px 60px rgba(24, 24, 27, 0.15);
+      --modal-overlay: rgba(24, 24, 27, 0.4);
+      --select-arrow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path fill='none' stroke='%2352525b' stroke-width='1.5' d='M1 1l4 4 4-4'/></svg>");
+      --radius: 10px;
+      --radius-sm: 6px;
+    }
+
+    /* --------------------------------------------------------------------------
+       DARK MODE
+       --------------------------------------------------------------------------
+       [data-theme="dark"] greift, wenn auf <html> das Attribut data-theme="dark"
+       gesetzt ist. Wir überschreiben einfach DIESELBEN Variablen mit dunklen
+       Werten - alle Elemente, die var(--bg) usw. benutzen, werden automatisch
+       umgefärbt. Genial einfach, kein einziges Element muss extra getrennt
+       für Dark/Light gestylt werden.
+       -------------------------------------------------------------------------- */
+    /* Dark Mode */
+    [data-theme="dark"] {
+      --bg: #0a0a0a;
+      --surface: #18181b;
+      --surface-alt: #27272a;
+      --text: #fafafa;
+      --text-muted: #a1a1aa;
+      --text-subtle: #71717a;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --priority-1: #ef4444;
+      --priority-2: #f59e0b;
+      --priority-3: #eab308;
+      --priority-4: #a1a1aa;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      --shadow-strong: 0 20px 60px rgba(0, 0, 0, 0.6);
+      --modal-overlay: rgba(0, 0, 0, 0.6);
+      --select-arrow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path fill='none' stroke='%23a1a1aa' stroke-width='1.5' d='M1 1l4 4 4-4'/></svg>");
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100dvh;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ==========================================================================
+     HEADER & NAVIGATION
+     ========================================================================== */
+    .header {
+      background-color: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 24px 24px 0;
+    }
+
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background-color: var(--text);
+      color: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      font-size: 13px;
+      letter-spacing: -0.02em;
+    }
+
+    .header h1 {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    /* Theme Toggle */
+    .theme-toggle {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px;
+      cursor: pointer;
+      color: var(--text-muted);
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: inherit;
+    }
+
+    .theme-toggle:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .theme-toggle:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+    }
+
+    .theme-toggle .icon-sun {
+      display: none;
+    }
+
+    .theme-toggle .icon-moon {
+      display: block;
+    }
+
+    [data-theme="dark"] .theme-toggle .icon-sun {
+      display: block;
+    }
+
+    [data-theme="dark"] .theme-toggle .icon-moon {
+      display: none;
+    }
+
+    /* Navigation Tabs */
+    .nav {
+      display: flex;
+      gap: 0;
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: none;
+      padding: 10px 0;
+      margin-right: 24px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-family: inherit;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      letter-spacing: -0.005em;
+    }
+
+    .nav-btn:hover {
+      color: var(--text);
+    }
+
+    .nav-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--text);
+    }
+
+    .nav-btn:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 4px;
+      border-radius: 2px;
+    }
+
+    .nav-count {
+      margin-left: 6px;
+      font-size: 12px;
+      background-color: var(--surface-alt);
+      color: var(--text-muted);
+      padding: 1px 7px;
+      border-radius: 10px;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid var(--border);
+    }
+
+    .nav-btn.active .nav-count {
+      background-color: var(--text);
+      color: var(--surface);
+      border-color: var(--text);
+    }
+
+    /* ==========================================================================
+     LAYOUT
+     ========================================================================== */
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 24px 64px;
+      width: 100%;
+      flex: 1;
+    }
+
+    .view {
+      display: none;
+    }
+
+    .view.active {
+      display: block;
+    }
+
+    /* ==========================================================================
+     FORMULAR
+     ========================================================================== */
+    .form-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 28px 24px;
+    }
+
+    .form-title {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+
+    .form-hint {
+      font-size: 13px;
+      color: var(--text-subtle);
+      margin-bottom: 24px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px 24px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .form-group.full {
+      grid-column: 1 / -1;
+    }
+
+    label,
+    fieldset legend,
+    .priority-label {
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 6px;
+      color: var(--text);
+      padding: 0;
+    }
+
+    /* span ist standardmäßig inline - display:block macht es zu einer
+       eigenen Zeile, damit margin-bottom greift (wie bei einem echten label). */
+    .priority-label {
+      display: block;
+    }
+
+    .required {
+      color: var(--danger);
+      margin-left: 2px;
+    }
+
+    /* --------------------------------------------------------------------------
+       FORMULAR-FELDER
+       --------------------------------------------------------------------------
+       Wir stylen mehrere Input-Typen + textarea + select gleich, damit das
+       Formular EIN einheitliches Look-and-Feel hat.
+       -------------------------------------------------------------------------- */
+    input[type="text"],
+    input[type="date"],
+    input[type="number"],
+    input[type="search"],
+    textarea,
+    select {
+      padding: 9px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background-color: var(--surface);
+      color: var(--text);
+      width: 100%;
+      line-height: 1.5;
+    }
+
+    select {
+      padding-right: 32px;
+      appearance: none;
+      background-image: var(--select-arrow);
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+      color: var(--text-subtle);
+    }
+
+    input:focus,
+    textarea:focus,
+    select:focus {
+      outline: none;
+      border-color: var(--text);
+    }
+
+    /* .invalid wird vom JavaScript gesetzt, wenn die Validierung fehlschlägt.
+       Dann bekommt das Feld einen roten Rahmen als visuelles Feedback. */
+    input.invalid,
+    select.invalid,
+    textarea.invalid {
+      border-color: var(--danger);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 80px;
+      font-family: inherit;
+    }
+
+    /* Dark Mode: date input icon weiß einfärben */
+    [data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(1) opacity(0.6);
+    }
+
+    .error-msg {
+      color: var(--danger);
+      font-size: 12px;
+      margin-top: 6px;
+      min-height: 14px;
+    }
+
+    .char-counter {
+      font-size: 11px;
+      color: var(--text-subtle);
+      text-align: right;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    fieldset {
+      border: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .check-group {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-weight: 400;
+      font-size: 14px;
+      margin: 0;
+      user-select: none;
+      padding: 8px 0;
+      min-height: 44px;
+      color: var(--text);
+    }
+
+    .check-label input {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      accent-color: var(--text);
+    }
+
+    .priority-display {
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      font-weight: 500;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      background-color: var(--surface-alt);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .priority-display::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--priority-4);
+      flex-shrink: 0;
+    }
+
+    .priority-display.priority-1::before {
+      background-color: var(--priority-1);
+    }
+
+    .priority-display.priority-2::before {
+      background-color: var(--priority-2);
+    }
+
+    .priority-display.priority-3::before {
+      background-color: var(--priority-3);
+    }
+
+    .priority-display.priority-4::before {
+      background-color: var(--priority-4);
+    }
+
+    .progress-input {
+      display: grid;
+      grid-template-columns: 1fr 72px;
+      gap: 12px;
+      align-items: center;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--text);
+      cursor: pointer;
+    }
+
+    /* Buttons */
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 24px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 9px 16px;
+      font-size: 14px;
+      font-weight: 500;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-family: inherit;
+      letter-spacing: -0.005em;
+      line-height: 1.4;
+    }
+
+    .btn-primary {
+      background-color: var(--text);
+      color: var(--surface);
+    }
+
+    .btn-primary:hover {
+      opacity: 0.9;
+    }
+
+    .btn-secondary {
+      background-color: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover {
+      background-color: var(--surface-alt);
+    }
+
+    .btn-danger {
+      background-color: var(--surface);
+      color: var(--danger);
+      border-color: var(--border-strong);
+    }
+
+    .btn-danger:hover {
+      background-color: var(--danger);
+      color: var(--surface);
+      border-color: var(--danger);
+    }
+
+    .btn-icon {
+      padding: 7px 12px;
+      font-size: 13px;
+    }
+
+    .btn:focus-visible,
+    .check-label input:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+    }
+
+    /* ==========================================================================
+     LIST-VIEW
+     ========================================================================== */
+    .list-toolbar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    .search-input {
+      flex: 1;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-family: inherit;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background-color: var(--surface);
+      color: var(--text);
+    }
+
+    .search-input::placeholder {
+      color: var(--text-subtle);
+    }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--text);
+    }
+
+    .todo-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .todo-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .todo-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 14px;
+      bottom: 14px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background-color: var(--priority-4);
+    }
+
+    .todo-card.priority-1::before {
+      background-color: var(--priority-1);
+    }
+
+    .todo-card.priority-2::before {
+      background-color: var(--priority-2);
+    }
+
+    .todo-card.priority-3::before {
+      background-color: var(--priority-3);
+    }
+
+    .todo-card.priority-4::before {
+      background-color: var(--priority-4);
+    }
+
+    .todo-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+
+    .todo-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      word-break: break-word;
+      line-height: 1.4;
+      color: var(--text);
+    }
+
+    .todo-badge {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background-color: var(--surface-alt);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .todo-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .todo-meta strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .todo-meta .dot {
+      color: var(--border-strong);
+    }
+
+    .todo-description {
+      font-size: 14px;
+      color: var(--text);
+      margin: 10px 0;
+      word-break: break-word;
+      line-height: 1.55;
+    }
+
+    .todo-priority {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text);
+      margin-top: 10px;
+    }
+
+    .priority-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--priority-4);
+    }
+
+    .priority-dot.priority-1 {
+      background-color: var(--priority-1);
+    }
+
+    .priority-dot.priority-2 {
+      background-color: var(--priority-2);
+    }
+
+    .priority-dot.priority-3 {
+      background-color: var(--priority-3);
+    }
+
+    .priority-dot.priority-4 {
+      background-color: var(--priority-4);
+    }
+
+    .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .progress-bar {
+      flex: 1;
+      height: 4px;
+      background-color: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background-color: var(--text);
+    }
+
+    .progress-value {
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      font-weight: 500;
+      min-width: 38px;
+      text-align: right;
+    }
+
+    .todo-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 56px 24px;
+      color: var(--text-muted);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      background-color: var(--surface);
+    }
+
+    .empty-state-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .empty-state-text {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .empty-state-action {
+      margin-top: 16px;
+    }
+
+    /* ==========================================================================
+     TOAST
+     ========================================================================== */
+    .toast-container {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .toast {
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      font-weight: 500;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow);
+      min-width: 240px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .toast::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .toast.success::before {
+      background-color: var(--success);
+    }
+
+    .toast.error::before {
+      background-color: var(--danger);
+    }
+
+    .toast.info::before {
+      background-color: var(--text);
+    }
+
+    /* ==========================================================================
+     MODAL
+     ========================================================================== */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background-color: var(--modal-overlay);
+      z-index: 900;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      max-width: 420px;
+      width: 100%;
+      box-shadow: var(--shadow-strong);
+    }
+
+    .modal h2 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .modal p {
+      color: var(--text-muted);
+      margin-bottom: 20px;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    /* ==========================================================================
+     FOOTER
+     ========================================================================== */
+    .footer {
+      background-color: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 40px 24px 24px;
+      margin-top: 48px;
+    }
+
+    .footer-grid {
+      max-width: 960px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 40px;
+    }
+
+    .footer-col-title {
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-subtle);
+      margin-bottom: 16px;
+    }
+
+    .footer-contact-links {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .footer-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    .footer-link:hover {
+      color: var(--text);
+    }
+
+    .footer-link svg {
+      flex-shrink: 0;
+      color: var(--text-subtle);
+    }
+
+    .footer-link:hover svg {
+      color: var(--text);
+    }
+
+    .footer-col-center .footer-about p {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .footer-col-center .footer-about strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .footer-quote {
+      font-size: 14px;
+      color: var(--text-muted);
+      font-style: italic;
+      line-height: 1.6;
+      border-left: 2px solid var(--border-strong);
+      padding-left: 14px;
+    }
+
+    .footer-quote cite {
+      display: block;
+      font-style: normal;
+      font-size: 13px;
+      color: var(--text-subtle);
+      margin-top: 8px;
+    }
+
+    .footer-bottom {
+      max-width: 960px;
+      margin: 32px auto 0;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--text-subtle);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .footer-bottom .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .footer-bottom .footer-brand .brand-mark {
+      width: 24px;
+      height: 24px;
+      font-size: 11px;
+      border-radius: 6px;
+    }
+
+    /* ==========================================================================
+     UTILITIES
+     ========================================================================== */
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* ==========================================================================
+       RESPONSIVE - Layout-Anpassung für kleine Bildschirme
+       --------------------------------------------------------------------------
+       @media (max-width: 720px) bedeutet: "Diese Regeln gelten NUR, wenn der
+       Bildschirm 720 Pixel breit oder kleiner ist" (also Smartphone/kleines
+       Tablet). Auf Desktops bleiben die Regeln oben (zweispaltiges Grid usw.)
+       erhalten - das nennt man "Mobile-Optimierung per Breakpoint".
+       ========================================================================== */
+    @media (max-width: 720px) {
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .header-inner {
+        padding: 16px 16px 0;
+      }
+
+      .header h1 {
+        font-size: 17px;
+      }
+
+      .brand-mark {
+        width: 28px;
+        height: 28px;
+        font-size: 12px;
+      }
+
+      .container {
+        padding: 24px 16px 48px;
+      }
+
+      .form-card {
+        padding: 20px 18px 16px;
+      }
+
+      .toast-container {
+        top: 12px;
+        right: 12px;
+        left: 12px;
+      }
+
+      .toast {
+        min-width: auto;
+      }
+
+      .footer {
+        padding: 32px 16px 20px;
+      }
+
+      .footer-grid {
+        grid-template-columns: 1fr;
+        gap: 28px;
+      }
+
+      .footer-bottom {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+      }
+    }
   </style>
 </head>
 
