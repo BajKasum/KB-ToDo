@@ -1459,21 +1459,231 @@
 
   <script>
 
-    document.addEventListener('DOMContentLoaded', function () {
-      var navList = document.getElementById('navList');
-      var navCreate = document.getElementById('navCreate');
-      var viewList = document.getElementById('viewList');
-      var viewCreate = document.getElementById('viewCreate');
-      function showView(name) {
-        var showList = name === 'list';
-        viewList.classList.toggle('active', showList);
-        viewCreate.classList.toggle('active', !showList);
-        navList.classList.toggle('active', showList);
-        navCreate.classList.toggle('active', !showList);
+    const STORAGE_KEY = 'kbTodo_data_v1';
+    const THEME_KEY = 'kbTodo_theme';
+    const PRIORITY_LABELS = {
+      1: 'Sofort erledigen',
+      2: 'Einplanen und Wohlfuehlen',
+      3: 'Gib es ab',
+      4: 'Weg damit'
+    };
+
+    let deleteId = null;
+    let lastFocused = null;
+
+    function setTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    }
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      setTheme(cur === 'dark' ? 'light' : 'dark');
+    }
+    function initTheme() {
+      let saved;
+      try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
+      setTheme(saved || 'light');
+    }
+
+    function showView(name) {
+      const isList = name === 'list';
+      document.getElementById('viewList').classList.toggle('active', isList);
+      document.getElementById('viewCreate').classList.toggle('active', !isList);
+      document.getElementById('navList').classList.toggle('active', isList);
+      document.getElementById('navCreate').classList.toggle('active', !isList);
+    }
+
+    function getTodos() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        return [];
       }
-      navList.addEventListener('click', function () { showView('list'); });
-      navCreate.addEventListener('click', function () { showView('create'); });
-    });
+    }
+    function saveTodos(todos) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+      } catch (e) {
+        console.error('Speichern fehlgeschlagen', e);
+      }
+    }
+    function findTodoById(id) {
+      return getTodos().find(function (t) { return t.id === id; });
+    }
+
+    function calculatePriority(isImportant, isUrgent) {
+      if (isImportant && isUrgent) return 1;
+      if (isImportant && !isUrgent) return 2;
+      if (!isImportant && isUrgent) return 3;
+      return 4;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+    function formatDate(iso) {
+      if (!iso) return '';
+      const parts = iso.split('-');
+      return parts[2] + '.' + parts[1] + '.' + parts[0];
+    }
+
+    function readForm() {
+      const type = document.querySelector('input[name="todoType"]:checked').value;
+      return {
+        title: document.getElementById('title').value.trim(),
+        isEvent: type === 'event',
+        description: document.getElementById('description').value.trim(),
+        author: document.getElementById('author').value.trim(),
+        category: document.getElementById('category').value,
+        isImportant: document.getElementById('isImportant').checked,
+        isUrgent: document.getElementById('isUrgent').checked,
+        startDate: document.getElementById('startDate').value,
+        endDate: document.getElementById('endDate').value,
+        progress: parseInt(document.getElementById('progressNumber').value, 10) || 0
+      };
+    }
+    function resetForm() {
+      document.getElementById('todoForm').reset();
+      document.getElementById('todoId').value = '';
+      document.getElementById('formTitle').textContent = 'Neues TODO';
+      document.getElementById('submitBtn').textContent = 'Speichern';
+    }
+    function fillForm(todo) {
+      document.getElementById('todoId').value = todo.id;
+      document.getElementById('title').value = todo.title;
+      document.querySelector('input[name="todoType"][value="' + (todo.isEvent ? 'event' : 'task') + '"]').checked = true;
+      document.getElementById('description').value = todo.description || '';
+      document.getElementById('author').value = todo.author;
+      document.getElementById('category').value = todo.category;
+      document.getElementById('isImportant').checked = !!todo.isImportant;
+      document.getElementById('isUrgent').checked = !!todo.isUrgent;
+      document.getElementById('startDate').value = todo.startDate;
+      document.getElementById('endDate').value = todo.endDate;
+      document.getElementById('progressNumber').value = todo.progress;
+      document.getElementById('progressRange').value = todo.progress;
+      document.getElementById('formTitle').textContent = 'TODO bearbeiten';
+      document.getElementById('submitBtn').textContent = 'Aktualisieren';
+    }
+
+    function renderCard(todo) {
+      var prio = todo.priority;
+      return '<article class="todo-card priority-' + prio + '" data-id="' + escapeHtml(todo.id) + '">' +
+        '<div class="todo-card-header"><h3 class="todo-title">' + escapeHtml(todo.title) + '</h3>' +
+        '<span class="todo-priority-badge prio-' + prio + '">' + prio + ' - ' + PRIORITY_LABELS[prio] + '</span></div>' +
+        '<div class="todo-meta"><span>' + escapeHtml(todo.category) + '</span>' +
+        '<span>' + escapeHtml(todo.author) + '</span>' +
+        '<span>' + formatDate(todo.startDate) + ' - ' + formatDate(todo.endDate) + '</span>' +
+        '<span>' + todo.progress + '%</span></div>' +
+        (todo.description ? '<p class="todo-desc">' + escapeHtml(todo.description) + '</p>' : '') +
+        '<div class="todo-actions">' +
+        '<button type="button" class="btn btn-secondary" data-action="edit" data-id="' + escapeHtml(todo.id) + '">Bearbeiten</button>' +
+        '<button type="button" class="btn btn-danger" data-action="delete" data-id="' + escapeHtml(todo.id) + '">Loeschen</button>' +
+        '</div></article>';
+    }
+    function renderList(todos) {
+      const list = document.getElementById('todoList');
+      const empty = document.getElementById('emptyState');
+      const sorted = todos.slice().sort(function (a, b) { return a.priority - b.priority; });
+      list.innerHTML = sorted.map(renderCard).join('');
+      list.style.display = sorted.length ? 'grid' : 'none';
+      empty.style.display = sorted.length ? 'none' : 'block';
+      document.getElementById('navCount').textContent = todos.length;
+    }
+    function refreshList() {
+      renderList(getTodos());
+    }
+
+    function handleSubmit(event) {
+      event.preventDefault();
+      const data = readForm();
+      data.priority = calculatePriority(data.isImportant, data.isUrgent);
+      const id = document.getElementById('todoId').value;
+      const todos = getTodos();
+      if (id) {
+        const idx = todos.findIndex(function (t) { return t.id === id; });
+        if (idx >= 0) Object.assign(todos[idx], data, { id: id });
+      } else {
+        todos.push(Object.assign({ id: String(Date.now()) }, data));
+      }
+      saveTodos(todos);
+      resetForm();
+      refreshList();
+      showView('list');
+    }
+
+    function handleListClick(event) {
+      const btn = event.target.closest('button[data-action]');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      if (btn.dataset.action === 'edit') {
+        const todo = findTodoById(id);
+        if (todo) {
+          fillForm(todo);
+          showView('create');
+        }
+      } else if (btn.dataset.action === 'delete') {
+        openDeleteModal(id, btn);
+      }
+    }
+
+    function openDeleteModal(id, triggerBtn) {
+      deleteId = id;
+      lastFocused = triggerBtn || document.activeElement;
+      document.getElementById('modalBackdrop').classList.add('open');
+    }
+    function handleConfirmDelete() {
+      if (!deleteId) return;
+      const todos = getTodos().filter(function (t) { return t.id !== deleteId; });
+      saveTodos(todos);
+      refreshList();
+      closeModal();
+    }
+    function closeModal() {
+      document.getElementById('modalBackdrop').classList.remove('open');
+      deleteId = null;
+      if (lastFocused) lastFocused.focus();
+    }
+
+    function updatePriorityDisplay() {
+      const imp = document.getElementById('isImportant').checked;
+      const urg = document.getElementById('isUrgent').checked;
+      const prio = calculatePriority(imp, urg);
+      const display = document.getElementById('priorityDisplay');
+      display.textContent = PRIORITY_LABELS[prio];
+      display.className = 'priority-display priority-' + prio;
+    }
+    function syncProgressInputs(source) {
+      const range = document.getElementById('progressRange');
+      const number = document.getElementById('progressNumber');
+      if (source === 'range') number.value = range.value;
+      else range.value = number.value;
+    }
+
+    function initApp() {
+      initTheme();
+      document.getElementById('themeToggle').addEventListener('click', toggleTheme);
+      document.getElementById('navList').addEventListener('click', function () { showView('list'); });
+      document.getElementById('navCreate').addEventListener('click', function () { resetForm(); showView('create'); });
+      document.getElementById('emptyCreateBtn').addEventListener('click', function () { resetForm(); showView('create'); });
+      document.getElementById('todoForm').addEventListener('submit', handleSubmit);
+      document.getElementById('resetBtn').addEventListener('click', resetForm);
+      document.getElementById('todoList').addEventListener('click', handleListClick);
+      document.getElementById('confirmDeleteBtn').addEventListener('click', handleConfirmDelete);
+      document.getElementById('cancelDeleteBtn').addEventListener('click', closeModal);
+      document.getElementById('isImportant').addEventListener('change', updatePriorityDisplay);
+      document.getElementById('isUrgent').addEventListener('change', updatePriorityDisplay);
+      document.getElementById('progressRange').addEventListener('input', function () { syncProgressInputs('range'); });
+      document.getElementById('progressNumber').addEventListener('input', function () { syncProgressInputs('number'); });
+      refreshList();
+    }
+
+    document.addEventListener('DOMContentLoaded', initApp);
   </script>
 
 </body>
