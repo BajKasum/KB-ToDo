@@ -1458,60 +1458,181 @@
   </footer>
 
   <script>
+    /* ==========================================================================
+       KB TODO - REINES JAVASCRIPT (Vanilla, kein Framework)
+       --------------------------------------------------------------------------
+       AUFBAU: Das Script ist in Sektionen geteilt (Theme, Navigation, Storage,
+       Validierung, ...). Ganz unten initApp() registriert alle Event-Listener
+       und startet die App, sobald das HTML fertig geladen ist (DOMContentLoaded).
+       ========================================================================== */
 
+    /* --------------------------------------------------------------------------
+       KONSTANTEN
+       --------------------------------------------------------------------------
+       const = Wert kann nach Zuweisung nicht mehr geändert werden.
+       UPPER_CASE = Coding-Standard für Konstanten (gut sichtbar im Code).
+       -------------------------------------------------------------------------- */
+
+    // Schlüssel, unter dem die TODOs im localStorage gespeichert werden.
+    // "_v1" am Ende: Wenn wir das Datenformat ändern, können wir auf "_v2"
+    // wechseln, ohne alte Daten kaputt zu machen.
     const STORAGE_KEY = 'kbTodo_data_v1';
+
+    // Schlüssel für die Theme-Wahl (Light/Dark)
     const THEME_KEY = 'kbTodo_theme';
+
+    // Bezeichnungen der Prioritätsstufen (Eisenhower-Matrix)
+    // Object-Lookup ist schneller und übersichtlicher als if/else-Ketten.
+    // 1 = Wichtig + Dringend, 2 = Wichtig, 3 = Dringend, 4 = beides nicht.
     const PRIORITY_LABELS = {
       1: 'Sofort erledigen',
-      2: 'Einplanen und Wohlfuehlen',
+      2: 'Einplanen und Wohlfühlen',
       3: 'Gib es ab',
       4: 'Weg damit'
     };
 
-    let deleteId = null;
-    let lastFocused = null;
+    /* --------------------------------------------------------------------------
+       ZUSTAND (mutable - Inhalt darf sich ändern, deshalb "let")
+       -------------------------------------------------------------------------- */
 
+    // Merkt sich die ID des TODOs, das beim Öffnen des Modals gelöscht
+    // werden soll - bei Bestätigung wird genau dieses TODO entfernt.
+    let pendingDeleteId = null;
+
+    // Merkt sich, welches Element den Fokus hatte BEVOR das Modal aufging,
+    // damit der Fokus nach dem Schließen wieder dorthin zurückspringt (a11y).
+    let lastFocusedElement = null;
+
+    /* --------------------------------------------------------------------------
+       THEME (Light/Dark Mode)
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Setzt das aktive Theme ('light' oder 'dark') und speichert es persistent.
+     * - setAttribute auf <html>: löst die CSS-Regel [data-theme="dark"] aus.
+     * - localStorage.setItem: speichert die Wahl, sodass sie nach Reload bleibt.
+     */
     function setTheme(theme) {
       document.documentElement.setAttribute('data-theme', theme);
-      try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+      localStorage.setItem(THEME_KEY, theme);
     }
+
+    /**
+     * Wechselt zwischen Light- und Dark-Mode (Toggle-Funktion für den Button).
+     * Wenn aktuell dark, dann light - sonst dark. (Ternary-Operator ? :)
+     */
     function toggleTheme() {
-      const cur = document.documentElement.getAttribute('data-theme');
-      setTheme(cur === 'dark' ? 'light' : 'dark');
+      const current = document.documentElement.getAttribute('data-theme');
+      setTheme(current === 'dark' ? 'light' : 'dark');
     }
+
+    /**
+     * Initialisiert das Theme beim App-Start.
+     * Reihenfolge:
+     *   1. Wenn der User schonmal eine Wahl getroffen hat (localStorage) -> diese.
+     *   2. Sonst: System-Einstellung des Betriebssystems abfragen
+     *      (window.matchMedia mit prefers-color-scheme: dark).
+     */
     function initTheme() {
-      let saved;
-      try { saved = localStorage.getItem(THEME_KEY); } catch (e) {}
-      setTheme(saved || 'light');
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') {
+        setTheme(saved);
+        return;
+      }
+      // Fallback: System-Präferenz nutzen (z.B. Windows-Dark-Mode aktiv?)
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      setTheme(prefersDark ? 'dark' : 'light');
     }
 
-    function showView(name) {
-      const isList = name === 'list';
-      document.getElementById('viewList').classList.toggle('active', isList);
-      document.getElementById('viewCreate').classList.toggle('active', !isList);
-      document.getElementById('navList').classList.toggle('active', isList);
-      document.getElementById('navCreate').classList.toggle('active', !isList);
+    /* --------------------------------------------------------------------------
+       NAVIGATION zwischen den Views (Liste / Erstellen)
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Schaltet zwischen den beiden Views ("list" und "create") um.
+     * Macht zwei Dinge:
+     *   1. Klasse "active" an die richtigen Elemente setzen (CSS zeigt/versteckt).
+     *   2. aria-selected aktualisieren (für Screenreader: welcher Tab ist aktiv).
+     * Am Ende: zum Seitenanfang scrollen (window.scrollTo).
+     */
+    function showView(viewName) {
+      const viewList = document.getElementById('viewList');
+      const viewCreate = document.getElementById('viewCreate');
+      const navList = document.getElementById('navList');
+      const navCreate = document.getElementById('navCreate');
+
+      if (viewName === 'create') {
+        viewList.classList.remove('active');
+        viewCreate.classList.add('active');
+        navList.classList.remove('active');
+        navCreate.classList.add('active');
+        navList.setAttribute('aria-selected', 'false');
+        navCreate.setAttribute('aria-selected', 'true');
+      } else {
+        viewList.classList.add('active');
+        viewCreate.classList.remove('active');
+        navList.classList.add('active');
+        navCreate.classList.remove('active');
+        navList.setAttribute('aria-selected', 'true');
+        navCreate.setAttribute('aria-selected', 'false');
+      }
+
+      window.scrollTo(0, 0);
     }
 
+    /* --------------------------------------------------------------------------
+       SPEICHERUNG (localStorage als JSON)
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Liest ALLE TODOs aus dem localStorage zurück.
+     * localStorage speichert nur Strings, also müssen wir JSON.parse aufrufen.
+     * try/catch fängt ab, falls die Daten beschädigt sind (z.B. manuell
+     * verändert oder durch andere App überschrieben) - dann leere Liste.
+     */
     function getTodos() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        return raw ? JSON.parse(raw) : [];
+        return JSON.parse(raw);
       } catch (e) {
+        console.error('Daten beschädigt:', e);
         return [];
       }
     }
+
+    /**
+     * Speichert das gesamte TODO-Array.
+     * JSON.stringify wandelt das JS-Array in einen String (notwendig für
+     * localStorage).
+     */
     function saveTodos(todos) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
-      } catch (e) {
-        console.error('Speichern fehlgeschlagen', e);
-      }
-    }
-    function findTodoById(id) {
-      return getTodos().find(function (t) { return t.id === id; });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
     }
 
+    /**
+     * Sucht ein einzelnes TODO anhand seiner ID.
+     * .find() ist ein Array-Methode - liefert das erste Element, das der
+     * Bedingung entspricht (oder undefined, wenn nichts gefunden wird).
+     * t => t.id === id ist eine Arrow-Function (Kurzschreibweise für function).
+     */
+    function findTodoById(id) {
+      return getTodos().find(t => t.id === id);
+    }
+
+    /* --------------------------------------------------------------------------
+       PRIORITÄTS-BERECHNUNG (Eisenhower-Matrix)
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Eisenhower-Matrix als JS-Funktion.
+     *   Wichtig + Dringend     -> 1 (Sofort erledigen)
+     *   Wichtig + NICHT Dringend -> 2 (Einplanen und Wohlfühlen)
+     *   NICHT Wichtig + Dringend -> 3 (Gib es ab)
+     *   sonst                  -> 4 (Weg damit)
+     * Wird sowohl im Formular (Live-Anzeige) als auch beim Rendern der
+     * Karten (für Farbe + Sortierung) aufgerufen.
+     */
     function calculatePriority(isImportant, isUrgent) {
       if (isImportant && isUrgent) return 1;
       if (isImportant && !isUrgent) return 2;
@@ -1519,28 +1640,227 @@
       return 4;
     }
 
-    function escapeHtml(str) {
-      return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+    /* --------------------------------------------------------------------------
+       VALIDIERUNG (reines JavaScript)
+       -------------------------------------------------------------------------- */
+
+    /*
+       VALIDIERUNGS-PRINZIP:
+       Jede Funktion gibt einen STRING zurück:
+         - leerer String ""       = OK, kein Fehler
+         - Text mit Fehlermeldung = Validierung fehlgeschlagen
+       Vorteil: Wir können die Fehlermeldung direkt im DOM anzeigen.
+       .trim() entfernt Leerzeichen am Anfang/Ende - sonst würde " " als
+       gültiger Wert durchgehen.
+    */
+
+    // TITEL: Pflicht + max. 255 Zeichen
+    function validateTitle(value) {
+      const v = value.trim();
+      if (v === '') return 'Titel ist ein Pflichtfeld.';
+      if (v.length > 255) return 'Titel darf maximal 255 Zeichen lang sein.';
+      return '';
     }
+
+    // AUTOR: Pflicht + max. 20 Zeichen
+    function validateAuthor(value) {
+      const v = value.trim();
+      if (v === '') return 'Autor ist ein Pflichtfeld.';
+      if (v.length > 20) return 'Autor darf maximal 20 Zeichen lang sein.';
+      return '';
+    }
+
+    // BESCHREIBUNG: optional, aber wenn vorhanden max. 1000 Zeichen.
+    // Damit ist auch das optionale Feld JS-validiert (Aufgabenvorgabe).
+    function validateDescription(value) {
+      if (value && value.length > 1000) {
+        return 'Beschreibung darf maximal 1000 Zeichen lang sein.';
+      }
+      return '';
+    }
+
+    // TYP (Task/Event): muss einer der zwei Werte sein.
+    // Da Radio-Buttons mit default="task" - normalerweise immer gültig.
+    // Validierung als Sicherheitsnetz, falls jemand die HTML manipuliert.
+    function validateType(isEvent) {
+      if (typeof isEvent !== 'boolean') return 'Typ muss Task oder Event sein.';
+      return '';
+    }
+
+    // KATEGORIE: nicht leer (leerer Wert = "Kategorie wählen" wurde nicht geändert)
+    function validateCategory(value) {
+      if (!value) return 'Bitte eine Kategorie wählen.';
+      return '';
+    }
+
+    // STARTDATUM: einfach nicht leer
+    function validateStartDate(value) {
+      if (!value) return 'Startdatum ist ein Pflichtfeld.';
+      return '';
+    }
+
+    /**
+     * ENDDATUM: nicht leer UND >= Startdatum (Cross-Field-Validierung!).
+     * new Date(string) wandelt "2026-05-29" in ein Date-Objekt um,
+     * dann können wir mit < / > vergleichen.
+     */
+    function validateEndDate(endDate, startDate) {
+      if (!endDate) return 'Enddatum ist ein Pflichtfeld.';
+      if (startDate && new Date(endDate) < new Date(startDate)) {
+        return 'Enddatum muss nach dem Startdatum liegen.';
+      }
+      return '';
+    }
+
+    /**
+     * FORTSCHRITT: muss eine Zahl zwischen 0 und 100 sein.
+     * Number(value) wandelt String -> Zahl. isNaN prüft ob es eine
+     * gültige Zahl geworden ist (z.B. "abc" wird zu NaN).
+     */
+    function validateProgress(value) {
+      const n = Number(value);
+      if (isNaN(n) || n < 0 || n > 100) {
+        return 'Fortschritt muss zwischen 0 und 100 liegen.';
+      }
+      return '';
+    }
+
+    /**
+     * Ruft ALLE Einzelvalidierungen auf und sammelt die Fehler in einem
+     * Objekt: { title: "...", author: "...", ... }.
+     * Wenn das Objekt LEER ist -> Formular ist gültig.
+     * Wenn es mind. 1 Eintrag hat -> Formular hat Fehler.
+     */
+    function validateForm(data) {
+      const errors = {};
+      const titleErr = validateTitle(data.title);
+      if (titleErr) errors.title = titleErr;
+
+      const authorErr = validateAuthor(data.author);
+      if (authorErr) errors.author = authorErr;
+
+      const descriptionErr = validateDescription(data.description);
+      if (descriptionErr) errors.description = descriptionErr;
+
+      const typeErr = validateType(data.isEvent);
+      if (typeErr) errors.type = typeErr;
+
+      const categoryErr = validateCategory(data.category);
+      if (categoryErr) errors.category = categoryErr;
+
+      const startDateErr = validateStartDate(data.startDate);
+      if (startDateErr) errors.startDate = startDateErr;
+
+      const endDateErr = validateEndDate(data.endDate, data.startDate);
+      if (endDateErr) errors.endDate = endDateErr;
+
+      const progressErr = validateProgress(data.progress);
+      if (progressErr) errors.progress = progressErr;
+
+      return errors;
+    }
+
+    /* --------------------------------------------------------------------------
+       TOAST-MELDUNGEN
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Zeigt eine kurze Meldung oben rechts an, die nach 3 Sekunden verschwindet.
+     * type kann sein: "success" (grüner Punkt), "error" (rot), "info" (schwarz).
+     * - createElement: erzeugt ein neues <div> im Speicher (noch nicht sichtbar).
+     * - appendChild: hängt das <div> in den Container -> jetzt sichtbar.
+     * - setTimeout(..., 3000): nach 3000 ms = 3 Sekunden Toast wieder entfernen.
+     */
+    function showToast(message, type) {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = 'toast ' + type;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    /* --------------------------------------------------------------------------
+       HILFSFUNKTIONEN
+       -------------------------------------------------------------------------- */
+
+    /**
+     * XSS-SCHUTZ (sehr wichtig!)
+     * --------------------------------------------------------------------
+     * XSS = Cross-Site-Scripting. Wenn ein User als Titel z.B.
+     *   <script>alert('Hack')<\/script>     (Backslash, damit der HTML-Parser
+     *                                       nicht den Script-Tag schliesst)
+     * eingibt und wir den Wert mit innerHTML ins DOM schreiben, würde der
+     * Browser den Code AUSFÜHREN. Mit escapeHtml() machen wir daraus
+     * &lt;script&gt;alert('Hack')&lt;/script&gt;
+     * Das wird dann als reiner Text angezeigt, nicht als Code.
+     *
+     * Wie funktioniert's? Wir erzeugen einen unsichtbaren <div>, schreiben
+     * den User-Text mit textContent rein (kein HTML-Parsing!) und holen
+     * uns dann das innerHTML zurück - der Browser hat alle Sonderzeichen
+     * automatisch escaped.
+     */
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str || '';
+      return div.innerHTML;
+    }
+
+    /**
+     * Wandelt das ISO-Datum (z.B. "2026-05-29") in deutsches Format
+     * (z.B. "29.05.2026") um. Wird nur bei der Anzeige benutzt - gespeichert
+     * wird immer ISO, weil das besser sortierbar ist.
+     * .split('-') zerlegt "2026-05-29" zu ["2026", "05", "29"].
+     */
     function formatDate(iso) {
-      if (!iso) return '';
+      if (!iso) return '-';
       const parts = iso.split('-');
       return parts[2] + '.' + parts[1] + '.' + parts[0];
     }
 
+    /**
+     * Zeigt die Validierungs-Fehler aus dem errors-Objekt im DOM an.
+     * - Schreibt die Fehlermeldung in das jeweilige .error-msg-Element
+     * - Setzt die Klasse .invalid (= roter Rahmen) am betroffenen Input
+     * - Räumt vorherige Fehler bei Feldern ohne neuen Fehler auf
+     */
+    function displayErrors(errors) {
+      const fields = ['title', 'author', 'description', 'category', 'startDate', 'endDate', 'progress'];
+      fields.forEach(field => {
+        const errEl = document.getElementById(field + 'Error');
+        let inputEl = document.getElementById(field);
+        if (field === 'progress') inputEl = document.getElementById('progressNumber');
+
+        if (errors[field]) {
+          if (errEl) errEl.textContent = errors[field];
+          if (inputEl) inputEl.classList.add('invalid');
+        } else {
+          if (errEl) errEl.textContent = '';
+          if (inputEl) inputEl.classList.remove('invalid');
+        }
+      });
+    }
+
+    /* --------------------------------------------------------------------------
+       FORMULAR
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Liest ALLE Formular-Felder aus dem DOM und gibt ein TODO-Objekt zurück.
+     * Wird beim Submit aufgerufen, BEVOR validiert/gespeichert wird.
+     * - .value bei text/date/select-Inputs liefert den eingegebenen String.
+     * - .checked bei Checkbox/Radio liefert true oder false.
+     * - parseInt(..., 10) wandelt String in Ganzzahl, Basis 10 (Dezimalsystem).
+     * - || 0: falls die Umwandlung NaN ergibt, nehmen wir stattdessen 0.
+     */
     function readForm() {
-      const type = document.querySelector('input[name="todoType"]:checked').value;
+      const typeRadio = document.querySelector('input[name="todoType"]:checked');
       return {
-        title: document.getElementById('title').value.trim(),
-        isEvent: type === 'event',
-        description: document.getElementById('description').value.trim(),
-        author: document.getElementById('author').value.trim(),
+        title: document.getElementById('title').value,
+        description: document.getElementById('description').value,
+        author: document.getElementById('author').value,
         category: document.getElementById('category').value,
+        isEvent: typeRadio && typeRadio.value === 'event',
         isImportant: document.getElementById('isImportant').checked,
         isUrgent: document.getElementById('isUrgent').checked,
         startDate: document.getElementById('startDate').value,
@@ -1548,141 +1868,464 @@
         progress: parseInt(document.getElementById('progressNumber').value, 10) || 0
       };
     }
+
+    /**
+     * Setzt das Formular auf den Anfangszustand zurück.
+     * - form.reset() leert alle Felder zurück auf ihre Default-Werte.
+     * - Wir setzen zusätzlich Titel + Submit-Text zurück (waren beim Bearbeiten
+     *   geändert) und stellen sicher, dass Range und Number auf 0 stehen.
+     */
     function resetForm() {
       document.getElementById('todoForm').reset();
       document.getElementById('todoId').value = '';
       document.getElementById('formTitle').textContent = 'Neues TODO';
       document.getElementById('submitBtn').textContent = 'Speichern';
+      document.getElementById('progressRange').value = 0;
+      document.getElementById('progressNumber').value = 0;
+      updateCharCounters();
+      updatePriorityDisplay();
+      displayErrors({}); // alle Fehler-Anzeigen leeren
     }
+
+    /**
+     * Befüllt das Formular mit den Daten eines bestehenden TODOs.
+     * Wird aufgerufen, wenn der User auf "Bearbeiten" klickt.
+     * Wichtig: #todoId bekommt die ID, damit handleSubmit weiss, dass es
+     * sich um ein UPDATE handelt (und nicht um eine Neuanlage).
+     * Am Schluss wird zur Erstellen-View gewechselt (showView('create')).
+     */
     function fillForm(todo) {
       document.getElementById('todoId').value = todo.id;
       document.getElementById('title').value = todo.title;
-      document.querySelector('input[name="todoType"][value="' + (todo.isEvent ? 'event' : 'task') + '"]').checked = true;
       document.getElementById('description').value = todo.description || '';
       document.getElementById('author').value = todo.author;
       document.getElementById('category').value = todo.category;
-      document.getElementById('isImportant').checked = !!todo.isImportant;
-      document.getElementById('isUrgent').checked = !!todo.isUrgent;
       document.getElementById('startDate').value = todo.startDate;
       document.getElementById('endDate').value = todo.endDate;
-      document.getElementById('progressNumber').value = todo.progress;
+      document.getElementById('isImportant').checked = todo.isImportant;
+      document.getElementById('isUrgent').checked = todo.isUrgent;
       document.getElementById('progressRange').value = todo.progress;
+      document.getElementById('progressNumber').value = todo.progress;
+
+      const typeValue = todo.isEvent ? 'event' : 'task';
+      const radio = document.querySelector('input[name="todoType"][value="' + typeValue + '"]');
+      if (radio) radio.checked = true;
+
       document.getElementById('formTitle').textContent = 'TODO bearbeiten';
       document.getElementById('submitBtn').textContent = 'Aktualisieren';
+
+      updateCharCounters();
+      updatePriorityDisplay();
+      displayErrors({});
+
+      showView('create');
     }
 
-    function renderCard(todo) {
-      var prio = todo.priority;
-      return '<article class="todo-card priority-' + prio + '" data-id="' + escapeHtml(todo.id) + '">' +
-        '<div class="todo-card-header"><h3 class="todo-title">' + escapeHtml(todo.title) + '</h3>' +
-        '<span class="todo-priority-badge prio-' + prio + '">' + prio + ' - ' + PRIORITY_LABELS[prio] + '</span></div>' +
-        '<div class="todo-meta"><span>' + escapeHtml(todo.category) + '</span>' +
-        '<span>' + escapeHtml(todo.author) + '</span>' +
-        '<span>' + formatDate(todo.startDate) + ' - ' + formatDate(todo.endDate) + '</span>' +
-        '<span>' + todo.progress + '%</span></div>' +
-        (todo.description ? '<p class="todo-desc">' + escapeHtml(todo.description) + '</p>' : '') +
-        '<div class="todo-actions">' +
-        '<button type="button" class="btn btn-secondary" data-action="edit" data-id="' + escapeHtml(todo.id) + '">Bearbeiten</button>' +
-        '<button type="button" class="btn btn-danger" data-action="delete" data-id="' + escapeHtml(todo.id) + '">Loeschen</button>' +
-        '</div></article>';
+    /**
+     * Aktualisiert die Live-Anzeige der Priorität im Formular.
+     * Wird automatisch aufgerufen, wenn der User Wichtig/Dringend toggelt
+     * (siehe initApp: change-Listener auf den beiden Checkboxen).
+     * Setzt zwei Dinge:
+     *   - CSS-Klasse priority-1/2/3/4 (für die Farbe des Punktes)
+     *   - Text-Inhalt aus PRIORITY_LABELS-Lookup
+     */
+    function updatePriorityDisplay() {
+      const important = document.getElementById('isImportant').checked;
+      const urgent = document.getElementById('isUrgent').checked;
+      const p = calculatePriority(important, urgent);
+      const el = document.getElementById('priorityDisplay');
+      el.className = 'priority-display priority-' + p;
+      el.textContent = PRIORITY_LABELS[p];
     }
+
+    /**
+     * Live-Zähler unter Titel, Autor und Beschreibung: zeigt "5 / 255" usw.
+     * .value.length gibt die Anzahl der Zeichen im Feld zurück.
+     */
+    function updateCharCounters() {
+      document.getElementById('titleCount').textContent = document.getElementById('title').value.length;
+      document.getElementById('authorCount').textContent = document.getElementById('author').value.length;
+      document.getElementById('descriptionCount').textContent = document.getElementById('description').value.length;
+    }
+
+    /* --------------------------------------------------------------------------
+       LISTE RENDERN
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Erzeugt eine TODO-Karte (HTML-Element) für die Listen-Anzeige.
+     * Wird für JEDES TODO einzeln aufgerufen (von renderList).
+     * - <article> als semantisches Tag für eigenständigen Inhalt.
+     * - dataset.id speichert die TODO-ID am Element (data-id="..."),
+     *   damit der Klick-Handler später per closest() weiss, welches TODO
+     *   bearbeitet/gelöscht werden soll.
+     * - escapeHtml(...) bei JEDEM User-Inhalt - XSS-Schutz! (siehe oben)
+     */
+    function renderCard(todo) {
+      const priority = calculatePriority(todo.isImportant, todo.isUrgent);
+      const card = document.createElement('article');
+      card.className = 'todo-card priority-' + priority;
+      card.dataset.id = todo.id;
+
+      const typeBadge = todo.isEvent ? 'Event' : 'Task';
+      const descHtml = todo.description
+        ? '<p class="todo-description">' + escapeHtml(todo.description) + '</p>'
+        : '';
+
+      card.innerHTML =
+        '<div class="todo-head">' +
+          '<h3 class="todo-title">' + escapeHtml(todo.title) + '</h3>' +
+          '<span class="todo-badge">' + typeBadge + '</span>' +
+        '</div>' +
+        '<div class="todo-meta">' +
+          '<span><strong>' + escapeHtml(todo.author) + '</strong></span>' +
+          '<span class="dot">·</span>' +
+          '<span>' + escapeHtml(todo.category) + '</span>' +
+          '<span class="dot">·</span>' +
+          '<span>' + formatDate(todo.startDate) + ' – ' + formatDate(todo.endDate) + '</span>' +
+        '</div>' +
+        descHtml +
+        '<div class="todo-priority">' +
+          '<span class="priority-dot priority-' + priority + '"></span>' +
+          '<span>' + PRIORITY_LABELS[priority] + '</span>' +
+        '</div>' +
+        '<div class="progress-row">' +
+          '<span>Fortschritt</span>' +
+          '<div class="progress-bar"><div class="progress-fill" style="width:' + todo.progress + '%"></div></div>' +
+          '<span class="progress-value">' + todo.progress + '%</span>' +
+        '</div>' +
+        '<div class="todo-actions">' +
+          '<button type="button" class="btn btn-secondary btn-icon" data-action="edit" data-id="' + todo.id + '">Bearbeiten</button>' +
+          '<button type="button" class="btn btn-danger btn-icon" data-action="delete" data-id="' + todo.id + '">Löschen</button>' +
+        '</div>';
+
+      return card;
+    }
+
+    /**
+     * Rendert die komplette Liste neu.
+     * - innerHTML = '' leert die alte Liste (alle Karten weg).
+     * - Wenn KEINE TODOs da sind, zeigen wir den Empty-State.
+     * - Sortierung: nach Priorität aufsteigend (1=oben, 4=unten).
+     *   .slice() macht eine KOPIE des Arrays - sort() würde sonst das
+     *   Original verändern.
+     * - .forEach ruft renderCard() für jedes TODO auf und hängt das
+     *   Ergebnis ins DOM (appendChild).
+     */
     function renderList(todos) {
       const list = document.getElementById('todoList');
       const empty = document.getElementById('emptyState');
-      const sorted = todos.slice().sort(function (a, b) { return a.priority - b.priority; });
-      list.innerHTML = sorted.map(renderCard).join('');
-      list.style.display = sorted.length ? 'grid' : 'none';
-      empty.style.display = sorted.length ? 'none' : 'block';
-      document.getElementById('navCount').textContent = todos.length;
-    }
-    function refreshList() {
-      renderList(getTodos());
+
+      list.innerHTML = '';
+
+      if (todos.length === 0) {
+        empty.style.display = 'block';
+        list.style.display = 'none';
+        return;
+      }
+      empty.style.display = 'none';
+      list.style.display = 'grid';
+
+      const sorted = todos.slice().sort((a, b) => {
+        return calculatePriority(a.isImportant, a.isUrgent)
+          - calculatePriority(b.isImportant, b.isUrgent);
+      });
+
+      sorted.forEach(todo => list.appendChild(renderCard(todo)));
     }
 
+    /**
+     * Lädt alle TODOs aus dem Storage, filtert sie nach Suchbegriff und
+     * ruft renderList auf. Wird aufgerufen:
+     *   - Beim App-Start
+     *   - Bei jeder Eingabe im Suchfeld (Live-Suche)
+     *   - Nach jedem Speichern/Aktualisieren/Löschen
+     *
+     * SUCHE: durchsucht Titel, Autor und Kategorie (case-insensitive durch
+     * toLowerCase). .filter() liefert nur die Elemente zurück, bei denen
+     * die Bedingung true ist.
+     */
+    function refreshList() {
+      const allTodos = getTodos();
+      const query = document.getElementById('searchInput').value.trim().toLowerCase();
+
+      // Tab-Badge mit Gesamtzahl aktualisieren ("Meine TODOs 3")
+      document.getElementById('navCount').textContent = allTodos.length;
+
+      let todos = allTodos;
+      if (query) {
+        todos = todos.filter(t =>
+          t.title.toLowerCase().includes(query) ||
+          t.author.toLowerCase().includes(query) ||
+          t.category.toLowerCase().includes(query)
+        );
+      }
+
+      renderList(todos);
+    }
+
+    /* --------------------------------------------------------------------------
+       EVENT-HANDLER
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Der Submit-Handler des Formulars. Macht 3 Schritte:
+     *
+     * 1. event.preventDefault() verhindert, dass der Browser die Seite
+     *    neu lädt (Standard-Verhalten beim Form-Submit). Da wir SPA sind,
+     *    wollen wir DAS NICHT.
+     *
+     * 2. Formular auslesen + validieren. Wenn Fehler vorhanden:
+     *    Fehler anzeigen, Toast zeigen, ABBRECHEN (return).
+     *
+     * 3. Speichern:
+     *    - id leer    -> NEUES TODO anlegen (Date.now() als eindeutige ID)
+     *    - id gesetzt -> bestehendes TODO mit findIndex finden und
+     *                    mit Object.assign("alle Felder auf einmal") überschreiben.
+     *
+     * Object.assign({}, alt, neu) erzeugt ein NEUES Objekt aus alt + neu,
+     * wobei neue Felder die alten überschreiben. So bleiben "alte" Felder
+     * (id, createdAt) erhalten, während Titel/Autor/etc. aktualisiert werden.
+     */
     function handleSubmit(event) {
       event.preventDefault();
+
       const data = readForm();
-      data.priority = calculatePriority(data.isImportant, data.isUrgent);
+      const errors = validateForm(data);
+      displayErrors(errors);
+
+      // Object.keys(errors) liefert ein Array aller Fehler-Feldnamen.
+      // Wenn das Array Länge > 0 hat, gibt es Fehler -> abbrechen.
+      if (Object.keys(errors).length > 0) {
+        showToast('Bitte korrigiere die markierten Felder.', 'error');
+        return;
+      }
+
       const id = document.getElementById('todoId').value;
       const todos = getTodos();
+
       if (id) {
-        const idx = todos.findIndex(function (t) { return t.id === id; });
-        if (idx >= 0) Object.assign(todos[idx], data, { id: id });
+        // UPDATE: bestehendes TODO ersetzen
+        const idx = todos.findIndex(t => t.id === id);
+        if (idx !== -1) {
+          todos[idx] = Object.assign({}, todos[idx], data);
+          saveTodos(todos);
+          showToast('TODO aktualisiert.', 'success');
+        }
       } else {
-        todos.push(Object.assign({ id: String(Date.now()) }, data));
+        // CREATE: neues TODO
+        // Date.now() = Millisekunden seit 1970 -> immer eindeutig.
+        data.id = Date.now().toString();
+        data.createdAt = new Date().toISOString();
+        todos.push(data);
+        saveTodos(todos);
+        showToast('Neues TODO erstellt.', 'success');
       }
-      saveTodos(todos);
+
+      // Aufräumen: Formular leeren, Liste neu rendern, zur Listen-View wechseln.
       resetForm();
       refreshList();
       showView('list');
     }
 
+    /**
+     * EVENT-DELEGATION (wichtiges Konzept!)
+     * --------------------------------------------------------------------
+     * Die Bearbeiten- und Löschen-Buttons werden DYNAMISCH erzeugt
+     * (jedes Mal neu in renderCard). Wir könnten auf JEDEN Button einen
+     * Listener setzen - das wäre aber viel Code und langsamer.
+     *
+     * Stattdessen: EIN einziger Listener am Container #todoList. Beim Klick
+     * schaut event.target.closest(), ob ein Button mit data-action geklickt
+     * wurde. Wenn ja -> entsprechende Aktion (edit oder delete).
+     *
+     * Vorteil: funktioniert AUTOMATISCH auch für später neu hinzugefügte
+     * Karten - kein erneutes Registrieren von Listenern nötig.
+     */
     function handleListClick(event) {
       const btn = event.target.closest('button[data-action]');
-      if (!btn) return;
-      const id = btn.dataset.id;
-      if (btn.dataset.action === 'edit') {
+      if (!btn) return; // Klick war nicht auf einem Button -> nichts tun
+
+      const action = btn.dataset.action; // "edit" oder "delete"
+      const id = btn.dataset.id;         // ID des betroffenen TODOs
+
+      if (action === 'edit') {
         const todo = findTodoById(id);
-        if (todo) {
-          fillForm(todo);
-          showView('create');
-        }
-      } else if (btn.dataset.action === 'delete') {
+        if (todo) fillForm(todo);
+      } else if (action === 'delete') {
         openDeleteModal(id, btn);
       }
     }
 
+    /**
+     * Öffnet das Lösch-Bestätigungs-Modal.
+     * - id merken (welches TODO soll gelöscht werden, wenn der User bestätigt?)
+     * - triggerBtn merken (für Focus-Rückgabe nach dem Schließen)
+     * - Klasse "open" auf den Backdrop -> CSS macht Modal sichtbar
+     * - setTimeout(..., 0): Browser bekommt erst die Chance, das Modal zu
+     *   rendern, dann setzen wir den Fokus auf den "Löschen"-Button.
+     */
     function openDeleteModal(id, triggerBtn) {
-      deleteId = id;
-      lastFocused = triggerBtn || document.activeElement;
+      pendingDeleteId = id;
+      lastFocusedElement = triggerBtn || document.activeElement;
       document.getElementById('modalBackdrop').classList.add('open');
+      setTimeout(() => document.getElementById('confirmDeleteBtn').focus(), 0);
     }
+
+    /**
+     * Wird aufgerufen, wenn der User im Modal auf "Löschen" klickt.
+     * .filter(t => t.id !== pendingDeleteId) liefert ein NEUES Array
+     * ohne das zu löschende TODO. Speichern, Modal schließen, Liste neu rendern.
+     */
     function handleConfirmDelete() {
-      if (!deleteId) return;
-      const todos = getTodos().filter(function (t) { return t.id !== deleteId; });
+      if (!pendingDeleteId) return;
+      const todos = getTodos().filter(t => t.id !== pendingDeleteId);
       saveTodos(todos);
-      refreshList();
+      pendingDeleteId = null;
       closeModal();
+      refreshList();
+      showToast('TODO gelöscht.', 'success');
     }
+
+    /**
+     * Schließt das Modal (entfernt die Klasse "open"), räumt auf
+     * und gibt den Fokus an das Element zurück, das das Modal geöffnet hat
+     * (wichtige Accessibility-Regel: Fokus darf nie "verlorengehen").
+     */
     function closeModal() {
       document.getElementById('modalBackdrop').classList.remove('open');
-      deleteId = null;
-      if (lastFocused) lastFocused.focus();
+      pendingDeleteId = null;
+      if (lastFocusedElement && document.body.contains(lastFocusedElement)) {
+        lastFocusedElement.focus();
+      }
+      lastFocusedElement = null;
     }
 
-    function updatePriorityDisplay() {
-      const imp = document.getElementById('isImportant').checked;
-      const urg = document.getElementById('isUrgent').checked;
-      const prio = calculatePriority(imp, urg);
-      const display = document.getElementById('priorityDisplay');
-      display.textContent = PRIORITY_LABELS[prio];
-      display.className = 'priority-display priority-' + prio;
+    /**
+     * Tastatursteuerung im Modal:
+     * - Escape schließt das Modal
+     * - Tab "fängt" den Fokus im Modal (Focus-Trap), damit man mit der
+     *   Tastatur nicht aus Versehen in den Hintergrund springt.
+     */
+    function handleModalKeydown(event) {
+      const modal = document.getElementById('modalBackdrop');
+      if (!modal.classList.contains('open')) return;
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModal();
+        return;
+      }
+
+      if (event.key === 'Tab') {
+        const focusable = [
+          document.getElementById('confirmDeleteBtn'),
+          document.getElementById('cancelDeleteBtn')
+        ];
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     }
+
+    /**
+     * Hält Range-Slider und Number-Input synchron.
+     * Beide haben einen Listener auf "input" - egal welcher geändert wird,
+     * der andere wird mitgezogen.
+     * - source ist das Feld, das gerade verändert wurde
+     * - val wird auf 0-100 "geclampt" (begrenzt), falls der User z.B.
+     *   manuell 999 ins Number-Feld tippt.
+     */
     function syncProgressInputs(source) {
       const range = document.getElementById('progressRange');
-      const number = document.getElementById('progressNumber');
-      if (source === 'range') number.value = range.value;
-      else range.value = number.value;
+      const num = document.getElementById('progressNumber');
+      let val = parseInt(source.value, 10);
+      if (isNaN(val)) val = 0;
+      if (val < 0) val = 0;
+      if (val > 100) val = 100;
+      range.value = val;
+      num.value = val;
     }
 
+    /* --------------------------------------------------------------------------
+       INITIALISIERUNG
+       -------------------------------------------------------------------------- */
+
+    /**
+     * Initialisierung der App.
+     * Wird einmal beim Laden der Seite aufgerufen (siehe ganz unten:
+     * DOMContentLoaded-Listener). Hier werden ALLE Event-Listener registriert
+     * und die App in einen sauberen Anfangszustand gebracht.
+     *
+     * Pattern: "Ein zentraler Init-Punkt" statt verstreute Initialisierung.
+     */
     function initApp() {
+      // Theme initialisieren
       initTheme();
       document.getElementById('themeToggle').addEventListener('click', toggleTheme);
-      document.getElementById('navList').addEventListener('click', function () { showView('list'); });
-      document.getElementById('navCreate').addEventListener('click', function () { resetForm(); showView('create'); });
-      document.getElementById('emptyCreateBtn').addEventListener('click', function () { resetForm(); showView('create'); });
+
+      // Navigation
+      document.getElementById('navList').addEventListener('click', () => showView('list'));
+      document.getElementById('navCreate').addEventListener('click', () => {
+        if (!document.getElementById('todoId').value) resetForm();
+        showView('create');
+      });
+      document.getElementById('emptyCreateBtn').addEventListener('click', () => {
+        resetForm();
+        showView('create');
+      });
+
+      // Formular
       document.getElementById('todoForm').addEventListener('submit', handleSubmit);
       document.getElementById('resetBtn').addEventListener('click', resetForm);
+
+      // Suche
+      document.getElementById('searchInput').addEventListener('input', refreshList);
+
+      // Liste
       document.getElementById('todoList').addEventListener('click', handleListClick);
+
+      // Modal
       document.getElementById('confirmDeleteBtn').addEventListener('click', handleConfirmDelete);
       document.getElementById('cancelDeleteBtn').addEventListener('click', closeModal);
+      document.getElementById('modalBackdrop').addEventListener('click', function (e) {
+        if (e.target === this) closeModal();
+      });
+      document.addEventListener('keydown', handleModalKeydown);
+
+      // Live-Updates
       document.getElementById('isImportant').addEventListener('change', updatePriorityDisplay);
       document.getElementById('isUrgent').addEventListener('change', updatePriorityDisplay);
-      document.getElementById('progressRange').addEventListener('input', function () { syncProgressInputs('range'); });
-      document.getElementById('progressNumber').addEventListener('input', function () { syncProgressInputs('number'); });
+      document.getElementById('title').addEventListener('input', updateCharCounters);
+      document.getElementById('author').addEventListener('input', updateCharCounters);
+      document.getElementById('description').addEventListener('input', updateCharCounters);
+
+      // Fortschritt sync
+      document.getElementById('progressRange').addEventListener('input', function () {
+        syncProgressInputs(this);
+      });
+      document.getElementById('progressNumber').addEventListener('input', function () {
+        syncProgressInputs(this);
+      });
+
+      updatePriorityDisplay();
+      updateCharCounters();
       refreshList();
     }
 
+    /*
+       DOMContentLoaded feuert, sobald der gesamte HTML-Inhalt geparst ist
+       (aber noch BEVOR Bilder etc. komplett geladen sind). Das ist der
+       früheste sichere Zeitpunkt, an dem getElementById() funktioniert -
+       vorher wären die Elemente noch nicht im DOM.
+    */
     document.addEventListener('DOMContentLoaded', initApp);
   </script>
 
